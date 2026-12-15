@@ -1,0 +1,71 @@
+name: savanna
+services:
+  auth-db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: savanna_auth
+      POSTGRES_USER: savanna_auth
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/Start-Savanna.ps1 first}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["auth-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U savanna_auth -d savanna_auth"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  saves-db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: savanna_saves
+      POSTGRES_USER: savanna_saves
+      POSTGRES_PASSWORD: ${SAVES_DB_PASSWORD:?Run scripts/Start-Savanna.ps1 first}
+    ports: ["127.0.0.1:5434:5432"]
+    volumes: ["saves-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U savanna_saves -d savanna_saves"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  auth:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args: { PROJECT: Savanna.Auth.Api }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__AuthDatabase: "Host=auth-db;Database=savanna_auth;Username=savanna_auth;Password=${AUTH_DB_PASSWORD}"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Run scripts/Start-Savanna.ps1 first}
+      Database__ApplyMigrations: "true"
+    depends_on:
+      auth-db: { condition: service_healthy }
+  simulation:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args: { PROJECT: Savanna.Simulation.Api }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+  saved-games:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args: { PROJECT: Savanna.SavedGames.Api }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__SavedGamesDatabase: "Host=saves-db;Database=savanna_saves;Username=savanna_saves;Password=${SAVES_DB_PASSWORD}"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+      Database__ApplyMigrations: "true"
+      Services__SimulationUrl: http://simulation:8080
+    depends_on:
+      saves-db: { condition: service_healthy }
+      simulation: { condition: service_started }
+  web:
+    build:
+      context: .
+      dockerfile: Savanna.Web/Dockerfile
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: [auth, simulation, saved-games]
+volumes:
+  auth-data:
+  saves-data:

@@ -5,4 +5,4 @@ namespace Savanna.Simulation.Api.Models;
 public sealed record GameResponse(
     Guid Id, int Width, int Height, long Round, bool IsRunning,
     int RoundDelayMilliseconds, AnimalResponse[] Animals,
-    SpeciesResponse[] Species, string[] Warnings);
+    SpeciesResponse[] Species, string[] Warnings, long Revision = 0);

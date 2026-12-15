@@ -4,11 +4,12 @@ import type { DisplayMode } from './models/game';
 import { AnimalDetails } from './UI/AnimalDetails';
 import { AnimalSymbol } from './UI/AnimalSymbol';
 import { GameField } from './UI/GameField';
+import { SavedGames } from './UI/SavedGames';
 
 /// Summary:
 /// Provides the basic browser controls for the shared Savanna simulation.
-export default function App() {
-  const { game, busy, error, hasProgress, newGame, spawn, command } = useSimulation();
+export default function App({ email, enabled, onSignOut }: { email: string; enabled: boolean; onSignOut: () => void }) {
+  const { game, busy, error, notice, hasProgress, newGame, spawn, command, saves, save, load, removeSave, refreshSaves, signOut } = useSimulation(enabled);
   const [mode, setMode] = useState<DisplayMode>('icons');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedAnimal = game?.animals.find(animal => animal.id === selectedId);
@@ -51,7 +52,8 @@ export default function App() {
         <span className="brand-mark" aria-hidden="true">s.</span>
         <span>Savanna<small>A SMALL, LIVING WORLD</small></span>
       </a>
-      <span className="version-label">WEB EDITION <span>01</span></span>
+      <div className="account-bar"><span>{email}</span><button className="button secondary" disabled={busy}
+        onClick={() => { if (!hasProgress || window.confirm('Sign out and discard unsaved progress?')) void signOut(onSignOut); }}>Sign out</button></div>
     </header>
 
     <main>
@@ -63,6 +65,7 @@ export default function App() {
         </button>
       </div>
 
+      {notice && <div className="warning" role="status">{notice}</div>}
       {error && <div className="error" role="alert">{error}</div>}
       {game?.warnings.map(warning => <div className="warning" role="status" key={warning}>{warning}</div>)}
 
@@ -120,8 +123,11 @@ export default function App() {
               </button>)}</div> : <p className="muted">Start a game to see the available animals, including loaded plugins.</p>}
           </section>
           <AnimalDetails animal={selectedAnimal} />
-          <div className="session-note"><span aria-hidden="true">◷</span><p><strong>Just for this session.</strong>
-            Games are not saved yet. Leaving or refreshing the page loses your progress.</p></div>
+          <SavedGames saves={saves} busy={busy} canSave={!!game && !game.isRunning}
+            dirty={hasProgress} onSave={name => void save(name)} onDelete={id => void removeSave(id)} onRefresh={() => void refreshSaves()}
+            onLoad={id => { if (!hasProgress || window.confirm('Load this save and discard unsaved progress?')) { setSelectedId(null); void load(id); } }} />
+          <div className="session-note"><span aria-hidden="true">◷</span><p><strong>{hasProgress ? 'Unsaved progress.' : 'You are up to date.'}</strong>
+            Save before leaving. Refreshing ends your active session; saved games stay in your account.</p></div>
         </aside>
       </div>
     </main>

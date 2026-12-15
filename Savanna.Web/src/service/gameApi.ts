@@ -1,29 +1,9 @@
 import type { Game, GameCommand } from '../models/game';
-import { ApiError } from '../models/ApiError';
-import { apiErrorMessage } from './apiErrorMessage';
-
-const requestTimeoutMilliseconds = 10_000;
+import { request as apiRequest } from './http';
 
 /// Summary:
-/// Calls the backend and converts problem responses into readable messages.
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`/api/games${path}`, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(requestTimeoutMilliseconds),
-    });
-  } catch {
-    throw new Error('Cannot reach the simulation. Check that the .NET backend is running.');
-  }
-  if (!response.ok) {
-    const problem = await response.json().catch(() => ({}));
-    throw new ApiError(apiErrorMessage(response.status, problem), response.status);
-  }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
-}
+/// Routes simulation commands through the shared authenticated HTTP client.
+const request = <T>(path: string, method = 'GET', body?: unknown) => apiRequest<T>(`/api/games${path}`, method, body);
 
 export const gameApi = {
   /// Summary:

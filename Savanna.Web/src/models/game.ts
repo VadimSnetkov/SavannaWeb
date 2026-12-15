@@ -24,6 +24,7 @@ export interface Game {
   height: number;
   round: number;
   isRunning: boolean;
+  revision: number;
   roundDelayMilliseconds: number;
   animals: Animal[];
   species: Species[];

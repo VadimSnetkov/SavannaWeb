@@ -2,7 +2,7 @@ namespace Savanna.Core.Models;
 
 public sealed class Animal
 {
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; internal set; } = Guid.NewGuid();
     public long BirthRound { get; internal set; }
     public int OffspringCount { get; internal set; }
 

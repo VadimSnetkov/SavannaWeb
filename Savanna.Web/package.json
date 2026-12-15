@@ -7,7 +7,8 @@
     "dev": "vite --host localhost",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host localhost",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:unit": "playwright test tests/api-errors.spec.ts tests/save-state.spec.tsx"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -15,10 +16,12 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "@types/jsdom": "30.0.0",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "jsdom": "31.0.1",
     "typescript": "7.0.2",
     "vite": "8.3.8"
   }

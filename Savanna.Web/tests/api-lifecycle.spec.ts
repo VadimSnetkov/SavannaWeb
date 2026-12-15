@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test';
+const password = 'Savanna-Test-123!';
+test('API validates requests and enforces game lifecycle', async ({ request: anonymous, playwright }) => {
+  const registration = await anonymous.post('/api/auth/register', { data: { email: `${crypto.randomUUID()}@example.com`, password } });
+  const session = await registration.json();
+  const request = await playwright.request.newContext({ baseURL: 'http://localhost:5173', extraHTTPHeaders: { Authorization: `Bearer ${session.accessToken}` } });
+  const created = await request.post('/api/games');
+  expect(created.ok()).toBeTruthy();
+  const game = await created.json();
+  const root = `/api/games/${game.id}`;
+  const invalid = await request.post(`${root}/animals`, { data: { species: 'Dragon' } });
+  expect(invalid.status()).toBe(422);
+  const malformed = await request.post(`${root}/animals`, { data: {} });
+  expect(malformed.status()).toBe(422);
+  expect((await request.post(`${root}/animals`, { data: { species: 'Zebra' } })).ok()).toBeTruthy();
+  await request.post(`${root}/play`);
+  expect((await request.post(`${root}/step`)).status()).toBe(409);
+  await request.delete(root);
+  expect((await request.get(root)).status()).toBe(404);
+  await request.dispose();
+});

@@ -1,7 +1,20 @@
 import { expect, test } from '@playwright/test';
 
-test('creates a game, adds plugin animals, selects statistics, switches display and steps', async ({ page }) => {
+let email = '';
+const password = 'Savanna-Test-123!';
+
+test.beforeEach(async ({ page, request }) => {
+  email = `browser-${crypto.randomUUID()}@example.com`;
+  const registration = await request.post('/api/auth/register', { data: { email, password } });
+  expect(registration.ok()).toBeTruthy();
   await page.goto('/');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Create game', exact: true })).toBeVisible();
+});
+
+test('creates a game, adds plugin animals, selects statistics, switches display and steps', async ({ page }) => {
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
   await page.getByRole('button', { name: 'Add Antelope', exact: true }).click();
   await page.getByRole('button', { name: 'Add Zebra', exact: true }).click();
@@ -22,7 +35,6 @@ test('creates a game, adds plugin animals, selects statistics, switches display 
 });
 
 test('runs and pauses on the server and supports keyboard spawning', async ({ page }) => {
-  await page.goto('/');
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
   await page.getByRole('heading', { name: 'Let life happen.' }).click();
   await page.keyboard.press('a');
@@ -41,11 +53,13 @@ test('runs and pauses on the server and supports keyboard spawning', async ({ pa
 });
 
 test('keeps browser games separate and confirms resetting progress', async ({ page, context }) => {
-  await page.goto('/');
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
   await page.getByRole('button', { name: 'Add Antelope', exact: true }).click();
   const second = await context.newPage();
   await second.goto('/');
+  await second.getByLabel('Email', { exact: true }).fill(email);
+  await second.getByLabel('Password', { exact: true }).fill(password);
+  await second.getByRole('button', { name: 'Sign in', exact: true }).click();
   await second.getByRole('button', { name: 'Create game', exact: true }).click();
   await expect(second.getByTestId('animal-count')).toHaveText('0');
   await expect(page.getByTestId('animal-count')).toHaveText('1');
@@ -59,7 +73,6 @@ test('keeps browser games separate and confirms resetting progress', async ({ pa
 });
 
 test('warns before reloading unsaved progress and does not restore it', async ({ page }) => {
-  await page.goto('/');
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
   await page.getByRole('button', { name: 'Add Antelope', exact: true }).click();
   const dialogEvent = page.waitForEvent('dialog');
@@ -68,37 +81,22 @@ test('warns before reloading unsaved progress and does not restore it', async ({
   expect(dialog.type()).toBe('beforeunload');
   await dialog.accept();
   await reloading;
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Create game', exact: true })).toBeVisible();
   await expect(page.getByTestId('animal-count')).toHaveText('0');
 });
 
-test('API validates requests and enforces game lifecycle', async ({ request }) => {
-  const created = await request.post('/api/games');
-  expect(created.ok()).toBeTruthy();
-  const game = await created.json();
-  const root = `/api/games/${game.id}`;
-  const invalid = await request.post(`${root}/animals`, { data: { species: 'Dragon' } });
-  expect(invalid.status()).toBe(422);
-  const malformed = await request.post(`${root}/animals`, { data: {} });
-  expect(malformed.status()).toBe(422);
-  expect((await request.post(`${root}/animals`, { data: { species: 'Zebra' } })).ok()).toBeTruthy();
-  await request.post(`${root}/play`);
-  expect((await request.post(`${root}/step`)).status()).toBe(409);
-  await request.delete(root);
-  expect((await request.get(root)).status()).toBe(404);
-});
-
 test('shows a useful message when the backend is unavailable', async ({ page }) => {
   await page.route('**/api/games', route => route.abort());
-  await page.goto('/');
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Check that the .NET backend is running');
+  await expect(page.getByRole('alert')).toContainText('Check that the services are running');
   await expect(page.getByRole('button', { name: 'Create game', exact: true })).toBeEnabled();
 });
 
 test('fits a small screen while keeping the field scrollable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
   await page.getByRole('button', { name: 'Create game', exact: true }).click();
   await page.getByRole('button', { name: 'Add Lion', exact: true }).click();
   await expect(page.getByTestId('animal-count')).toHaveText('1');

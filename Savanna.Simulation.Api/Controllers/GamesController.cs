@@ -1,4 +1,7 @@
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
+using Savanna.Contracts;
+using Savanna.ServiceDefaults.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Savanna.Simulation.Api.Models;
 using Savanna.Simulation.Api.Service;
@@ -6,6 +9,7 @@ using Savanna.Simulation.Api.Service;
 namespace Savanna.Simulation.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = "Player")]
 [Route("api/games")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
 public sealed class GamesController : ControllerBase
@@ -28,14 +32,14 @@ public sealed class GamesController : ControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<GameResponse> Create() => ToActionResult(_games.Create());
+    public ActionResult<GameResponse> Create() => ToActionResult(_games.Create(User.PlayerId()));
 
     /// Summary:
     /// Returns the latest state of an existing game.
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public ActionResult<GameResponse> Get(Guid id) => ToActionResult(_games.Access(id));
+    public ActionResult<GameResponse> Get(Guid id) => ToActionResult(_games.Access(id, ownerId: User.PlayerId()));
 
     /// Summary:
     /// Validates a species and adds it to an empty cell.
@@ -57,7 +61,7 @@ public sealed class GamesController : ControllerBase
             };
             return UnprocessableEntity(problem);
         }
-        return ToActionResult(_games.Access(id, GameCommand.AddAnimal, request.Species));
+        return ToActionResult(_games.Access(id, GameCommand.AddAnimal, request.Species, User.PlayerId()));
     }
 
     /// Summary:
@@ -66,14 +70,14 @@ public sealed class GamesController : ControllerBase
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<GameResponse> Play(Guid id) => ToActionResult(_games.Access(id, GameCommand.Play));
+    public ActionResult<GameResponse> Play(Guid id) => ToActionResult(_games.Access(id, GameCommand.Play, ownerId: User.PlayerId()));
 
     /// Summary:
     /// Pauses automatic rounds for this game.
     [HttpPost("{id:guid}/pause")]
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public ActionResult<GameResponse> Pause(Guid id) => ToActionResult(_games.Access(id, GameCommand.Pause));
+    public ActionResult<GameResponse> Pause(Guid id) => ToActionResult(_games.Access(id, GameCommand.Pause, ownerId: User.PlayerId()));
 
     /// Summary:
     /// Advances one round in a paused game.
@@ -81,7 +85,7 @@ public sealed class GamesController : ControllerBase
     [ProducesResponseType(typeof(GameResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<GameResponse> Step(Guid id) => ToActionResult(_games.Access(id, GameCommand.Step));
+    public ActionResult<GameResponse> Step(Guid id) => ToActionResult(_games.Access(id, GameCommand.Step, ownerId: User.PlayerId()));
 
     /// Summary:
     /// Ends a game and discards its unsaved state.
@@ -89,9 +93,29 @@ public sealed class GamesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public IActionResult Delete(Guid id)
     {
-        _games.Delete(id);
+        _games.Delete(id, User.PlayerId());
         return NoContent();
     }
+
+    /// Summary:
+    /// Returns an owned, paused game's checkpoint for the saved-games service.
+    [HttpGet("{id:guid}/checkpoint")]
+    public ActionResult<GameCheckpoint> Export(Guid id)
+    {
+        var result = _games.Export(id, User.PlayerId());
+        return result.Status switch
+        {
+            GameResultStatus.Success => Ok(result.Checkpoint),
+            GameResultStatus.NotFound => NotFound(new ProblemDetails { Status = 404, Title = result.Message }),
+            _ => Conflict(new ProblemDetails { Status = 409, Title = result.Message, Detail = result.Message })
+        };
+    }
+
+    /// Summary:
+    /// Validates and loads a checkpoint as a new paused game owned by the caller.
+    [HttpPost("import")]
+    [RequestSizeLimit(2_000_000)]
+    public ActionResult<GameResponse> Import(GameCheckpoint checkpoint) => ToActionResult(_games.Create(User.PlayerId(), checkpoint));
 
     /// Summary:
     /// Maps ordinary service outcomes to explicit HTTP results without catching exceptions.

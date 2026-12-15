@@ -1,97 +1,103 @@
 # Savanna Web
 
-A React + TypeScript frontend for the existing C# Savanna simulation. This first web increment runs locally without Docker or a database.
+A React + TypeScript frontend with three .NET 10 services: authentication, simulation and saved games. The existing console app and animal plugins remain available.
 
-## Run on Windows
+## Start on your personal Windows laptop
 
-Prerequisites: .NET SDK 10 and Node.js 24 with npm. Check with `dotnet --version` and `node --version`.
-
-Open `SavannaWeb.sln` in Visual Studio. Open two terminals in the repository folder.
-
-**Terminal 1 — simulation backend:**
+Install and open **Docker Desktop**, using Linux containers. In PowerShell, from the folder containing `compose.yaml`:
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Savanna.ps1
+```
+
+The first run downloads/builds images, generates private local credentials, starts two PostgreSQL databases, applies migrations and starts all services. It opens **http://localhost:8080** when ready. Register an account; there is no default login. Use a password with at least 10 characters, uppercase/lowercase letters, a number and a symbol.
+
+Create a game, add animals, play or step. **Pause → enter a save name → Save game.** The saved-games panel shows each save's round and living animals per species. Load restores a paused game. Each save creates a new entry.
+
+Stop without deleting saved data:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Stop-Savanna.ps1
+```
+
+For everyday restarts, run the start script again. Keep the generated `.env` file: it contains the passwords for the existing database volumes. Do not commit it. The script retains existing credentials and never deletes volumes.
+
+## Develop in Visual Studio
+
+Install .NET SDK 10 and Node.js 26 with npm. Open `SavannaWeb.sln`. Run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Savanna.ps1 -Development
+```
+
+This mode starts only PostgreSQL in Docker, writes ignored `appsettings.Local.json` files, builds the solution, installs frontend dependencies and opens four terminals for the APIs and Vite. Open **http://localhost:5173** after they are ready. Keep those terminals open. Press Ctrl+C in each to stop them before starting another development session or switching modes.
+
+| Component | Development address | Responsibility |
+| --- | --- | --- |
+| React/Vite | http://localhost:5173 | Login, field, animal details, save/load UI |
+| Simulation API | http://localhost:5050 | Owns active sessions and runs `Savanna.Core` |
+| Authentication API | http://localhost:5051 | ASP.NET Core Identity, password hashes, login tokens |
+| Saved-games API | http://localhost:5052 | Owns stored game snapshots and metadata |
+| Authentication PostgreSQL | localhost:5433 | `savanna_auth` database; `savanna_auth` user |
+| Saved-games PostgreSQL | localhost:5434 | `savanna_saves` database; `savanna_saves` user |
+
+Database passwords are generated in `.env`, under `AUTH_DB_PASSWORD` and `SAVES_DB_PASSWORD`. You can use those with your database viewer. Data lives in Docker named volumes `savanna_auth-data` and `savanna_saves-data` on your personal laptop. Normal stops/restarts retain it. Database contents and credentials are not transferred through Git.
+
+For manual development startup after the setup script has created local settings:
+
+```powershell
+docker compose up -d --wait auth-db saves-db
+dotnet run --project Savanna.Auth.Api
+# Separate terminal:
 dotnet run --project Savanna.Simulation.Api
-```
-
-Keep it running. The backend listens at `http://localhost:5050`.
-
-**Terminal 2 — frontend:**
-
-```powershell
+# Separate terminal:
+dotnet run --project Savanna.SavedGames.Api
+# Separate terminal:
 cd Savanna.Web
-npm install
-npm run dev
+npm.cmd run dev
 ```
 
-Open **http://localhost:5173**. Both processes must be running. If PowerShell blocks `npm.ps1`, use `npm.cmd install` and `npm.cmd run dev` instead.
+## Project responsibilities
 
-Click **Create game**, add animals, then click **Play**. Games start paused so you can populate the field first.
+- `Savanna.Core`: engine models, movement, health, births, plugins and checkpoint capture/restore.
+- `Savanna.Console`: the existing letter-based console frontend.
+- `Savanna.Animals.Zebra`: independently built animal plugin, copied automatically on build/publish.
+- `Savanna.Simulation.Api`: authenticated in-memory games, ownership checks, commands and snapshot import/export.
+- `Savanna.Auth.Api`: registration/login, Identity persistence and committed EF Core migrations.
+- `Savanna.SavedGames.Api`: its own PostgreSQL persistence, migrations and HTTP client for simulation.
+- `Savanna.Contracts`: small API DTOs. The engine state is opaque JSON to the saved-games service.
+- `Savanna.ServiceDefaults`: authentication validation, HTTP error handling, logging and Swagger configuration; no game logic or database contexts.
+- `Savanna.Web`: React UI, authenticated requests, saved-game list and unsaved-progress tracking.
+- `Savanna.Tests`: engine, plugin, checkpoint, authentication and HTTP regression tests.
+- `scripts`: Windows startup/shutdown automation; `compose.yaml` and Dockerfiles connect the local stack.
 
-## Features
+The saved-games service does **not** reference `Savanna.Core`. To save, it calls the simulation API using the user's bearer token. Simulation checks ownership and exports a paused checkpoint. To load, the saved-games service reads an owned snapshot and sends it to simulation, which validates it and creates a new paused session. Every query for a save includes its owner ID; knowing another user's game ID grants no access.
 
-- Add antelopes, lions and the Zebra plugin with buttons or **A**, **L**, **Z**.
-- Server-side movement, hunting, health, death and reproduction reuse the console engine.
-- Play/pause, advance one round, or discard the game and start another.
-- Toggle icons and configured letters. Unknown plugin species fall back to their letter.
-- Select and highlight an animal to inspect species, age in rounds, health, offspring, speed, vision and position.
-- Each browser tab creates its own independent game.
-- Standard browser warning when leaving a page with progress. Browsers control its wording and may suppress it in some circumstances; it is not a saving mechanism.
-- Original console frontend remains available.
+The frontend reaches all APIs through Vite in development or Nginx in Docker. There are no browser calls directly to PostgreSQL.
 
-Space toggles play/pause unless a button has focus, where Space activates that button normally. Species shortcuts use the keys configured by the backend.
+## Persistence and session behavior
 
-## Structure
+Only an explicit successful save writes a game to PostgreSQL. Active sessions remain in memory. Refreshing or closing a tab loses unsaved progress; reopening requires login and an explicit load. Abandoned sessions expire after `Sessions:IdleTimeoutMinutes`. Restarting simulation removes all active sessions but does not remove saves.
 
-| Location | Responsibility |
-| --- | --- |
-| `Savanna.Core/` | Shared models, movement, health, birth rules and plugin loader |
-| `Savanna.Console/` | Existing letter-based console frontend |
-| `Savanna.Animals.Zebra/` | Animal behavior compiled as a separate DLL |
-| `Savanna.Simulation.Api/Controllers/` | HTTP game endpoints |
-| `Savanna.Simulation.Api/Service/` | Per-game engine scopes, commands and server clock |
-| `Savanna.Simulation.Api/Models/` | Request and response data |
-| `Savanna.Simulation.Api/Validator/` | FluentValidation request and configuration rules |
-| `Savanna.Simulation.Api/Extensions/` | API/DI registrations and exception middleware registration |
-| `Savanna.Simulation.Api/Middleware/` | Unexpected HTTP failure logging and safe error responses |
-| `Savanna.Web/src/UI/` | React field, animal symbols and statistics panel |
-| `Savanna.Web/src/hooks/` | Commands, polling and unsaved-progress warning |
-| `Savanna.Web/src/service/` | HTTP client |
-| `Savanna.Tests/` | Existing engine tests plus web-session tests |
+A checkpoint preserves the round, animal IDs, positions, health, birth rounds, offspring counts, movement settings and consecutive nearby-round birth counters. Loading does not reset progress toward a birth. Future movement remains random: RNG state is not persisted, so loading does not promise identical future random moves.
 
-This is the simulation service from the planned microservice architecture. Authentication and saved-game services are future increments; this version does not contain empty service projects.
+Supported built-in and Zebra behaviors derive their decisions from engine state. Private fields inside arbitrary future plugin implementations are not serialized. Such plugins would need an explicit persistence contract. A changed field size, species catalog or animal settings rejects an incompatible save with 409; return to its original configuration before loading. Snapshot schema version is checked.
 
-## How it works
+Successful saves/loads clear the unsaved marker. Further movement or spawning marks progress unsaved. A failed save keeps the marker. Browsers control the standard close-tab warning, including whether it is displayed; it cannot guarantee recovery after browser crashes or mobile app termination.
 
-The browser sends commands to the .NET API. A background service advances running games at the configured interval; React polls for snapshots at that same interval. The browser never calculates animal movement. SignalR can replace polling later if needed.
+Tokens remain only in page memory. Refreshing asks for login again. Tokens last 60 minutes by default. If a request detects expiration, the login overlay keeps the current game mounted so the same user can sign in and continue before its idle timeout. Explicit sign-out discards the active game; saved games remain.
 
-Each game owns a dependency-injection scope with separate simulation, birth counters, catalog and behavior instances. A registry lock serializes commands and timer updates. Responses contain copied data. This first version runs in one backend process; distributed sessions and multi-instance scaling are not implemented.
+## Configuration and API testing
 
-Games exist only in server memory. Their IDs are held only in the current page, so refreshing or closing the page does not restore progress. New game deletes the old session. Abandoned sessions expire after the configured idle timeout, and stopping the backend removes all sessions. **There is no save/load or login yet.** This is a local development build, not a deployment with access control.
+Non-secret settings are in each service's `appsettings.json`. Docker supplies secrets through environment variables; local development supplies ignored `appsettings.Local.json` files. Environment variables take precedence.
 
-Core additions are small: stable animal IDs, a birth round and an offspring count. Spawning records the current round; successful births increment both parents' counts. Age is the current round minus the birth round. Movement and health rules are unchanged.
+Simulation settings and plugins remain in `Savanna.Simulation.Api/appsettings.json`. The console keeps its own configuration. Changing rules can make older saves incompatible. Add compatible, trusted plugin DLLs plus matching animal settings, then restart simulation.
 
-The console baseline is `VadimSnetkov/Savanna`, commit `43e5e17` (`feature/iteration-3`), including the Zebra DLL loader. This project does not modify the original console repository.
+With development mode running, visit each API's `/swagger`. Register/login at the authentication service, copy `accessToken`, then use **Authorize** in the simulation/saved-games Swagger UI. Paste the token without a `Bearer ` prefix.
 
-## Configuration
+Expected statuses: 401 unauthenticated, 403 invalid player identity, 404 missing/unowned resource, 409 game conflict or incompatible snapshot, 422 invalid input, 429 login throttling, 503 simulation temporarily unavailable. Malformed JSON is 400; unexpected failures are logged and return a safe 500.
 
-Swagger is available at **http://localhost:5050/swagger** when the backend runs in Development. Use **Try it out** to create a game, copy its returned ID, and exercise the game endpoints.
-
-Controllers return 404 for a missing game, 409 for a conflicting command, and 422 for invalid input. Malformed JSON remains a 400 binding error. Unexpected errors are logged through Serilog and return a safe 500 response with a trace ID. Serilog's level and console output are configured in `appsettings.json`.
-
-Plugin errors now propagate out of the shared Core library. For HTTP commands, the API stops the affected game and the middleware logs the exception. For automatic rounds, the game manager stops and logs only that game; other games keep running. Create a new game after such a failure. The console handles plugin errors at its own UI boundary.
-
-Edit `Savanna.Simulation.Api/appsettings.json` for field dimensions, round delay, animal settings, plugins, idle timeout and maximum game count. Restart the backend after changes.
-
-The console keeps its separate `Savanna.Console/appsettings.json`.
-
-The local API URL is in `Savanna.Simulation.Api/Properties/launchSettings.json`. If you change port 5050, also change the proxy target in `Savanna.Web/vite.config.ts`. The frontend calls `/api` through Vite, so no separate CORS setup is needed for development.
-
-Zebra builds automatically and is copied to the API's `bin/Debug/net10.0/Plugins/Zebra/` folder (or equivalent Release folder). Publishing also copies the plugin. Additional trusted plugins need matching `Simulation:AdditionalAnimals` settings and a compatible DLL in the plugin folder. Restart the API to discover them.
-
-## Verify
-
-From the repository root:
+## Validation
 
 ```powershell
 dotnet build SavannaWeb.sln
@@ -99,28 +105,28 @@ dotnet test SavannaWeb.sln
 dotnet run --project Savanna.Console
 ```
 
-Press Escape to leave the console.
-
-Frontend compilation:
+Press Escape to leave the console. From `Savanna.Web`:
 
 ```powershell
-cd Savanna.Web
-npm run build
+npm.cmd run build
+npm.cmd run test:unit
 ```
 
-Browser tests (keep the backend running in another terminal):
+The frontend unit suite exercises HTTP errors and mounts the actual React app in a DOM implementation to check saved/unsaved state. It does not require Chromium or running APIs.
+
+For full browser tests, start all three APIs in development mode, then:
 
 ```powershell
-npx playwright install chromium
-npm run test:e2e
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
 ```
 
-The test runner starts the frontend if needed. Tests cover controls, statistics, Zebra, display toggling, shortcuts, separate tabs, reset confirmation, reload warning, connection failure, API validation and mobile overflow. `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` optionally selects an installed Chromium executable.
+The runner starts Vite if needed. Browser tests create disposable accounts and cover simulation, save/load, warning behavior and a small viewport. Many repeated test runs may hit the configured login request limit; wait a minute or use a separate test environment with a higher `Authentication:RequestsPerMinute`.
 
-See `REVIEW-FIXES.md` for every mentor comment, its solution and the checks completed for this revision.
+Database schema changes use the committed migrations. Startup applies them only when `Database:ApplyMigrations` is enabled. Both startup modes enable this for the local laptop. Production should apply migrations as a separate deployment step.
 
-## Continue on your personal laptop
+## Scope
 
-Commit the source, then push the feature branch. `package-lock.json` stays local and is ignored, following the mentor's repository convention. Clone the repository on your personal laptop, switch to that feature branch, and repeat the startup commands. Later updates use `git pull`.
+This is a local internship implementation, bound to localhost. It uses a shared signing secret between trusted services and a simple Identity login endpoint. A public deployment would use HTTPS, a standard OIDC/OAuth provider and a planned token/session lifecycle. Email verification, password recovery, token revocation and distributed simulation sessions are not implemented. Run one simulation instance.
 
-`bin`, `obj`, `node_modules` and build outputs are ignored and recreated locally. There are no database contents to transfer yet. Keep work on a feature branch and merge only after mentor approval.
+`package-lock.json` remains ignored following the mentor's convention. `bin`, `obj`, `node_modules`, generated settings and build outputs are recreated locally. Feature branches and mentor approval remain the merge workflow.
