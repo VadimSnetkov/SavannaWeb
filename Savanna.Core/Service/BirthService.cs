@@ -4,13 +4,12 @@ namespace Savanna.Core.Service;
 
 public sealed class BirthService : IBirthService
 {
-    private const int RequiredNearbyRounds = 3;
-    private const int BirthDistance = 1;
+    internal const int RequiredNearbyRounds = 3;
+    internal const int BirthDistance = 1;
 
     private readonly AnimalSpawnService _spawnService;
     private readonly Random _random;
 
-    private Dictionary<(Animal First, Animal Second), int> _nearbyRounds = [];
 
     /// Summary:
     /// Creates the birth service for one simulation.
@@ -33,7 +32,7 @@ public sealed class BirthService : IBirthService
             .Where(animal => animal.Health > 0m)
             .ToArray();
 
-        var nextCounts = new Dictionary<(Animal First, Animal Second), int>();
+        var nextCounts = new Dictionary<(Guid First, Guid Second), int>();
 
         for (int firstIndex = 0; firstIndex < parents.Length; firstIndex++)
         {
@@ -51,9 +50,9 @@ public sealed class BirthService : IBirthService
                     continue;
                 }
 
-                var pair = (First: first, Second: second);
+                var pair = (First: first.Id, Second: second.Id);
 
-                _nearbyRounds.TryGetValue(pair, out int previousCount);
+                state.NearbyRounds.TryGetValue(pair, out int previousCount);
                 int count = Math.Min(previousCount + 1, RequiredNearbyRounds);
 
                 if (count == RequiredNearbyRounds &&
@@ -66,7 +65,7 @@ public sealed class BirthService : IBirthService
             }
         }
 
-        _nearbyRounds = nextCounts;
+        state.NearbyRounds = nextCounts;
     }
 
     /// Summary:

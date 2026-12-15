@@ -1,4 +1,5 @@
 using FluentValidation;
+using Savanna.ServiceDefaults.Extensions;
 using Savanna.Simulation.Api.Service;
 using Serilog;
 using Savanna.Core.Behavior;
@@ -24,7 +25,7 @@ public static class ServiceCollectionExtensions
         services.AddControllers(options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
         services.AddProblemDetails();
         services.AddEndpointsApiExplorer();
-        services.AddSwaggerGen();
+        services.AddSavannaSwagger();
         services.AddSerilog((provider, logger) => logger
             .ReadFrom.Configuration(configuration)
             .ReadFrom.Services(provider));
@@ -70,6 +71,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBirthService, BirthService>();
         services.AddScoped<IAnimalMovementService, AnimalMovementService>();
         services.AddScoped<SimulationService>();
+        services.AddScoped<CheckpointService>();
         services.AddScoped<GameSessionService>();
         services.AddScoped<IValidator<SpawnAnimalRequest>, SpawnAnimalRequestValidator>();
         services.AddSingleton<GameManager>();

@@ -6,6 +6,6 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': 'http://localhost:5050' },
+    proxy: { '/api/auth': 'http://localhost:5051', '/api/saves': 'http://localhost:5052', '/api/games': 'http://localhost:5050' },
   },
 });

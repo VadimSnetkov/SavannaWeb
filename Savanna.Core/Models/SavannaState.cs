@@ -1,7 +1,9 @@
-﻿namespace Savanna.Core.Models;
+namespace Savanna.Core.Models;
 
 public sealed class SavannaState
 {
+    internal Dictionary<(Guid First, Guid Second), int> NearbyRounds { get; set; } = [];
+
     internal List<Animal> MutableAnimals { get; } = [];
 
     public IReadOnlyList<Animal> Animals { get; }

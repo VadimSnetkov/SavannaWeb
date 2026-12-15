@@ -13,6 +13,7 @@ using Serilog.Events;
 
 namespace Savanna.Tests;
 
+[Collection("Simulation API")]
 public sealed class ApiTests
 {
     /// Summary:

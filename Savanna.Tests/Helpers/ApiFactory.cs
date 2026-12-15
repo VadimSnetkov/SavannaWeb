@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -21,10 +23,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public ApiFactory(bool failBehavior = false) => _failBehavior = failBehavior;
 
     /// Summary:
+    /// Authenticates existing HTTP regression tests as the same test player.
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Create());
+    }
+
+    /// Summary:
     /// Keeps tests deterministic while retaining production controllers, middleware and Serilog.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Jwt:SigningKey"] = TestTokens.SigningKey }));
         builder.ConfigureTestServices(services =>
         {
             var worker = services.Single(descriptor => descriptor.ServiceType == typeof(IHostedService)
